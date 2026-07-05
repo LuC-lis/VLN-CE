@@ -1,5 +1,7 @@
 import json
 from collections import defaultdict
+import os
+import imageio
 
 import numpy as np
 from habitat import Env, logger
@@ -14,8 +16,11 @@ from vlnce_baselines.common.environments import VLNCEInferenceEnv
 def evaluate_agent(config: Config) -> None:
     split = config.EVAL.SPLIT
     config.defrost()
-    # turn off RGBD rendering as neither RandomAgent nor HandcraftedAgent use it.
-    config.TASK_CONFIG.SIMULATOR.AGENT_0.SENSORS = []
+
+    # 这里新增
+    config.TASK_CONFIG.SIMULATOR.RGB_SENSOR.UUID = "rgb_array"
+    config.TASK_CONFIG.SIMULATOR.AGENT_0.SENSORS = ["RGB_SENSOR"]
+
     config.TASK_CONFIG.TASK.SENSORS = []
     config.TASK_CONFIG.ENVIRONMENT.ITERATOR_OPTIONS.SHUFFLE = False
     config.TASK_CONFIG.ENVIRONMENT.ITERATOR_OPTIONS.MAX_SCENE_REPEAT_STEPS = -1
@@ -23,6 +28,7 @@ def evaluate_agent(config: Config) -> None:
     config.TASK_CONFIG.TASK.NDTW.SPLIT = split
     config.TASK_CONFIG.TASK.SDTW.SPLIT = split
     config.freeze()
+    
 
     env = Env(config=config.TASK_CONFIG)
 
@@ -38,13 +44,30 @@ def evaluate_agent(config: Config) -> None:
 
     stats = defaultdict(float)
     num_episodes = min(config.EVAL.EPISODE_COUNT, len(env.episodes))
-    for _ in trange(num_episodes):
+
+    video_dir = "videos_nonlearning"
+    os.makedirs(video_dir, exist_ok=True)
+
+    for ep_idx in trange(num_episodes):
         obs = env.reset()
         agent.reset()
 
+        frames = []
+
         while not env.episode_over:
+            frame = env.render(mode="rgb_array")
+            frames.append(frame)
+
             action = agent.act(obs)
             obs = env.step(action)
+
+        if len(frames) > 0:
+            video_path = os.path.join(
+                video_dir,
+                f"{config.EVAL.NONLEARNING.AGENT}_{split}_episode_{ep_idx}.mp4"
+            )
+            imageio.mimsave(video_path, frames, fps=5)
+            logger.info(f"Saved video to {video_path}")
 
         for m, v in env.get_metrics().items():
             stats[m] += v
@@ -63,7 +86,7 @@ def nonlearning_inference(config: Config) -> None:
     split = config.INFERENCE.SPLIT
     config.defrost()
     # turn off RGBD rendering as neither RandomAgent nor HandcraftedAgent use it.
-    config.TASK_CONFIG.SIMULATOR.AGENT_0.SENSORS = []
+    config.TASK_CONFIG.SIMULATOR.AGENT_0.SENSORS = ["RGB_SENSOR"]
     config.TASK_CONFIG.DATASET.SPLIT = config.INFERENCE.SPLIT
     config.TASK_CONFIG.ENVIRONMENT.ITERATOR_OPTIONS.SHUFFLE = False
     config.TASK_CONFIG.ENVIRONMENT.ITERATOR_OPTIONS.MAX_SCENE_REPEAT_STEPS = -1
